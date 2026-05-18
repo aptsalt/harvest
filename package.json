@@ -1,0 +1,28 @@
+{
+  "name": "harvest-ai",
+  "version": "0.1.0",
+  "description": "Batch AI tasks across free model quotas + local models. $0 cost.",
+  "type": "module",
+  "bin": {
+    "harvest": "./dist/cli.js"
+  },
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "tsc",
+    "start": "node dist/cli.js"
+  },
+  "keywords": ["ai", "llm", "ollama", "chatgpt", "claude", "gemini", "batch", "free", "automation"],
+  "author": "Deepak Singh Kandari",
+  "license": "MIT",
+  "dependencies": {
+    "@types/node": "^25.9.0",
+    "chalk": "^5.6.2",
+    "commander": "^14.0.3",
+    "ollama": "^0.6.3",
+    "ora": "^9.4.0",
+    "playwright": "^1.60.0",
+    "tsx": "^4.22.2",
+    "typescript": "^6.0.3",
+    "yaml": "^2.9.0"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+harvest-output/
+.env
+*.log
+tasks.yaml
+harvest.config.yaml
