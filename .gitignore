@@ -5,3 +5,7 @@ harvest-output/
 *.log
 tasks.yaml
 harvest.config.yaml
+record-demo.mjs
+demo.webm
+tasks.yaml
+harvest.config.yaml
