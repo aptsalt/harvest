@@ -1,4 +1,4 @@
-import { readFileSync, mkdirSync, writeFileSync } from "fs";
+import { readFileSync, writeFileSync } from "fs";
 import { parse } from "yaml";
 import { routeTask, estimateComplexity, detectCategory } from "./router.js";
 import { discoverProviders } from "./providers/index.js";
@@ -88,7 +88,6 @@ export async function runTasks(
   // Route and execute tasks
   const results: TaskResult[] = [];
   const providerMap = new Map<string, Provider>(providers.map((p) => [p.name, p]));
-  let totalSaved = 0;
 
   for (let i = 0; i < tasks.length; i++) {
     const task = tasks[i];
@@ -137,7 +136,6 @@ export async function runTasks(
         success: true,
       });
 
-      totalSaved += provider.estimatedCostPerQuery;
       process.stdout.write(`\r${prefix} ✓ ${label} (${(duration / 1000).toFixed(1)}s)\n`);
 
       // Write to output file if specified
@@ -165,7 +163,6 @@ export async function runTasks(
 
 export function generateReport(results: TaskResult[]): string {
   const successful = results.filter((r) => r.success);
-  const failed = results.filter((r) => !r.success);
   const totalTime = results.reduce((s, r) => s + r.durationMs, 0);
   const totalSaved = results.reduce((s, r) => s + r.estimatedCostSaved, 0);
   const localCount = results.filter((r) => r.tier === "local").length;
