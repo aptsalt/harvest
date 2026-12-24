@@ -188,7 +188,7 @@ program
   .command("providers")
   .description("Check which AI providers are available")
   .action(async () => {
-    const { discoverProviders } = await import("./providers/index.js");
+    const { closeProviders, discoverProviders } = await import("./providers/index.js");
     console.log("\n  🔍 Discovering providers...\n");
 
     const config = { providers: {}, routing: { preferLocal: true } };
@@ -200,8 +200,8 @@ program
       console.log("    • Install Ollama: https://ollama.ai");
       console.log("    • Or LM Studio: https://lmstudio.ai\n");
       console.log("  Free-tier (for complex tasks):");
-      console.log("    • Log in at claude.ai, chatgpt.com, or gemini.google.com");
-      console.log("    • Then run 'harvest auth'\n");
+      console.log("    • Sign in once in Harvest's browser profile, for example:");
+      console.log("      npx playwright open --user-data-dir ~/.harvest/sessions/claude https://claude.ai\n");
     } else {
       for (const p of providers) {
         const icon = p.tier === "local" ? "🏠" : "☁️";
@@ -209,6 +209,7 @@ program
       }
       console.log(`\n  ${providers.length} provider(s) ready\n`);
     }
+    await closeProviders(providers);
   });
 
 program

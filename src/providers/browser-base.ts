@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type BrowserContext, type Page } from "playwright";
 import type { Provider, ProviderName, TaskCategory, TaskComplexity } from "../types.js";
 
 // Base class for browser-automated free-tier providers
@@ -12,10 +12,32 @@ export function createBrowserProvider(config: {
   submitSelector: string;
   responseSelector: string;
   waitForResponse: string;
-  loginCheck?: string;
+  /** Name of the cookie the site only sets for a signed-in account. */
+  sessionCookie: RegExp;
+  launch?: (userDataDir: string) => Promise<BrowserContext>;
 }): Provider {
-  let browser: Browser | null = null;
+  let context: BrowserContext | null = null;
   let page: Page | null = null;
+
+  const launch =
+    config.launch ??
+    ((userDataDir: string) =>
+      chromium.launchPersistentContext(userDataDir, {
+        headless: true,
+        viewport: { width: 1280, height: 720 },
+      }));
+
+  const hasSession = async (): Promise<boolean> => {
+    const cookies = await context!.cookies(config.url);
+    return cookies.some((cookie) => config.sessionCookie.test(cookie.name));
+  };
+
+  const close = async (): Promise<void> => {
+    const open = context;
+    context = null;
+    page = null;
+    await open?.close().catch(() => undefined);
+  };
 
   return {
     name: config.name,
@@ -28,28 +50,22 @@ export function createBrowserProvider(config: {
       try {
         // Check if we have a saved browser session
         const userDataDir = `${process.env.HOME || process.env.USERPROFILE}/.harvest/sessions/${config.name}`;
-        browser = await chromium.launchPersistentContext(userDataDir, {
-          headless: true,
-          viewport: { width: 1280, height: 720 },
-        }).then((ctx) => {
-          page = ctx.pages()[0] || null;
-          return ctx.browser();
-        }).catch(() => null);
+        context = await launch(userDataDir);
+        page = context.pages()[0] ?? (await context.newPage());
 
-        if (!browser || !page) return false;
-
-        await page.goto(config.url, { waitUntil: "domcontentloaded", timeout: 10000 });
-
-        // Check if logged in
-        if (config.loginCheck) {
-          const loggedIn = await page.locator(config.loginCheck).isVisible().catch(() => false);
-          return loggedIn;
+        if (await hasSession()) {
+          await page.goto(config.url, { waitUntil: "domcontentloaded", timeout: 10000 });
+          // The site drops the cookie when it no longer accepts the session
+          if (await hasSession()) return true;
         }
-        return true;
       } catch {
-        return false;
+        // Treated as unavailable
       }
+      await close();
+      return false;
     },
+
+    close,
 
     async generate(prompt: string): Promise<string> {
       if (!page) throw new Error(`${config.name}: no browser session`);
