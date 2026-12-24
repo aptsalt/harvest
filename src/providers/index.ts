@@ -3,6 +3,10 @@ import { createOllamaProvider } from "./ollama.js";
 import { createLMStudioProvider } from "./lmstudio.js";
 import { createBrowserProvider } from "./browser-base.js";
 
+export async function closeProviders(providers: Provider[]): Promise<void> {
+  await Promise.allSettled(providers.map((p) => p.close?.()));
+}
+
 export async function discoverProviders(
   config: HarvestConfig
 ): Promise<Provider[]> {
@@ -25,6 +29,7 @@ export async function discoverProviders(
         submitSelector: 'button[aria-label="Send Message"]',
         responseSelector: "[data-is-streaming]",
         waitForResponse: "[data-is-streaming]",
+        sessionCookie: /^sessionKey$/,
       })
     );
   }
@@ -41,6 +46,7 @@ export async function discoverProviders(
         submitSelector: 'button[data-testid="send-button"]',
         responseSelector: ".markdown",
         waitForResponse: ".markdown",
+        sessionCookie: /^__Secure-next-auth\.session-token(\.\d+)?$/,
       })
     );
   }
@@ -57,6 +63,7 @@ export async function discoverProviders(
         submitSelector: 'button[aria-label="Send message"]',
         responseSelector: ".model-response-text",
         waitForResponse: ".model-response-text",
+        sessionCookie: /^__Secure-1PSID$/,
       })
     );
   }

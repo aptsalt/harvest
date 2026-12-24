@@ -35,7 +35,7 @@ npx tsx src/cli.ts run tasks.yaml
 
 The demo and sample output are illustrative. "Cost saved" is a fixed per-provider estimate (0.02 to 0.08 USD a task, set in `src/providers/`), not a measured bill.
 
-**Browser providers are fragile.** They drive the live sites with fixed CSS selectors and do not check that you are logged in, so a site that merely loads counts as available. There is no login command. Check each provider's terms before automating it.
+**Browser providers are fragile.** They drive the live sites with fixed CSS selectors. A provider counts as available only if its browser profile holds the site's session cookie; that check and the selectors have not been verified against live accounts. Check each provider's terms before automating it.
 
 ## How it works
 
@@ -84,7 +84,13 @@ npx tsx src/cli.ts route tasks.yaml   # dry run
 npx tsx src/cli.ts run tasks.yaml
 ```
 
-Browser sessions are stored under `~/.harvest/sessions/<provider>`. The browser runs headless.
+Browser sessions are stored under `~/.harvest/sessions/<provider>`. Harvest runs that browser headless and has no login command; to sign in, open the profile once with Playwright, sign in, and close the window:
+
+```bash
+npx playwright open --user-data-dir ~/.harvest/sessions/claude  https://claude.ai
+npx playwright open --user-data-dir ~/.harvest/sessions/chatgpt https://chatgpt.com
+npx playwright open --user-data-dir ~/.harvest/sessions/gemini  https://gemini.google.com
+```
 
 ## Task file format
 
@@ -207,7 +213,7 @@ TypeScript 7, Commander 15, Ollama JS 0.6, Playwright 1.66, yaml 2
 
 ## License
 
-MIT
+[MIT](LICENSE)
 
 ---
 

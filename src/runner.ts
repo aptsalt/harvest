@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "fs";
 import { parse } from "yaml";
 import { routeTask, estimateComplexity, detectCategory } from "./router.js";
-import { discoverProviders } from "./providers/index.js";
+import { closeProviders, discoverProviders } from "./providers/index.js";
 import type {
   Task,
   TaskFile,
@@ -57,7 +57,7 @@ function resolveContext(task: Task): string {
 
 export async function runTasks(
   taskFile: string,
-  opts: { dryRun?: boolean; verbose?: boolean } = {}
+  opts: { dryRun?: boolean; verbose?: boolean; discover?: typeof discoverProviders } = {}
 ): Promise<TaskResult[]> {
   const config = loadConfig();
   const tasks = loadTasks(taskFile);
@@ -66,99 +66,103 @@ export async function runTasks(
 
   // Discover available providers
   console.log("  Discovering providers...");
-  const providers = await discoverProviders(config);
+  const providers = await (opts.discover ?? discoverProviders)(config);
 
   if (providers.length === 0) {
-    console.error("  No providers available! Run 'harvest auth' to set up providers.");
+    console.error("  No providers available! Start a local model server or sign in to a browser provider (see README).");
     console.error("  Or install Ollama: https://ollama.ai\n");
     process.exit(1);
   }
 
-  const localCount = providers.filter((p) => p.tier === "local").length;
-  const freeCount = providers.filter((p) => p.tier === "free").length;
-  console.log(
-    `  Found ${providers.length} providers: ${localCount} local, ${freeCount} free-tier\n`
-  );
+  try {
+    const localCount = providers.filter((p) => p.tier === "local").length;
+    const freeCount = providers.filter((p) => p.tier === "free").length;
+    console.log(
+      `  Found ${providers.length} providers: ${localCount} local, ${freeCount} free-tier\n`
+    );
 
-  for (const p of providers) {
-    console.log(`    ✓ ${p.name} (${p.tier})`);
-  }
-  console.log();
-
-  // Route and execute tasks
-  const results: TaskResult[] = [];
-  const providerMap = new Map<string, Provider>(providers.map((p) => [p.name, p]));
-
-  for (let i = 0; i < tasks.length; i++) {
-    const task = tasks[i];
-    const decision = routeTask(task, providers, config);
-    const provider = providerMap.get(decision.provider)!;
-    const complexity = estimateComplexity(task);
-    const category = detectCategory(task);
-
-    const prefix = `  [${i + 1}/${tasks.length}]`;
-    const label = `${task.name || "task"} → ${decision.provider} (${decision.tier})`;
-
-    if (opts.verbose) {
-      console.log(`${prefix} ${label}`);
-      console.log(`         complexity=${complexity} category=${category}`);
-      console.log(`         reason: ${decision.reason}`);
+    for (const p of providers) {
+      console.log(`    ✓ ${p.name} (${p.tier})`);
     }
+    console.log();
 
-    if (opts.dryRun) {
-      console.log(`${prefix} [DRY RUN] ${label}`);
-      results.push({
-        task,
-        provider: decision.provider,
-        tier: decision.tier,
-        response: "[dry run]",
-        durationMs: 0,
-        estimatedCostSaved: provider.estimatedCostPerQuery,
-        success: true,
-      });
-      continue;
-    }
+    // Route and execute tasks
+    const results: TaskResult[] = [];
+    const providerMap = new Map<string, Provider>(providers.map((p) => [p.name, p]));
 
-    const start = Date.now();
-    try {
-      process.stdout.write(`${prefix} ◐ ${label}...`);
-      const prompt = resolveContext(task);
-      const response = await provider.generate(prompt, { maxTokens: task.maxTokens });
-      const duration = Date.now() - start;
+    for (let i = 0; i < tasks.length; i++) {
+      const task = tasks[i];
+      const decision = routeTask(task, providers, config);
+      const provider = providerMap.get(decision.provider)!;
+      const complexity = estimateComplexity(task);
+      const category = detectCategory(task);
 
-      results.push({
-        task,
-        provider: decision.provider,
-        tier: decision.tier,
-        response,
-        durationMs: duration,
-        estimatedCostSaved: provider.estimatedCostPerQuery,
-        success: true,
-      });
+      const prefix = `  [${i + 1}/${tasks.length}]`;
+      const label = `${task.name || "task"} → ${decision.provider} (${decision.tier})`;
 
-      process.stdout.write(`\r${prefix} ✓ ${label} (${(duration / 1000).toFixed(1)}s)\n`);
-
-      // Write to output file if specified
-      if (task.output) {
-        writeFileSync(task.output, response, "utf8");
+      if (opts.verbose) {
+        console.log(`${prefix} ${label}`);
+        console.log(`         complexity=${complexity} category=${category}`);
+        console.log(`         reason: ${decision.reason}`);
       }
-    } catch (err) {
-      const duration = Date.now() - start;
-      process.stdout.write(`\r${prefix} ✗ ${label} — ${err}\n`);
-      results.push({
-        task,
-        provider: decision.provider,
-        tier: decision.tier,
-        response: "",
-        durationMs: duration,
-        estimatedCostSaved: 0,
-        success: false,
-        error: String(err),
-      });
-    }
-  }
 
-  return results;
+      if (opts.dryRun) {
+        console.log(`${prefix} [DRY RUN] ${label}`);
+        results.push({
+          task,
+          provider: decision.provider,
+          tier: decision.tier,
+          response: "[dry run]",
+          durationMs: 0,
+          estimatedCostSaved: provider.estimatedCostPerQuery,
+          success: true,
+        });
+        continue;
+      }
+
+      const start = Date.now();
+      try {
+        process.stdout.write(`${prefix} ◐ ${label}...`);
+        const prompt = resolveContext(task);
+        const response = await provider.generate(prompt, { maxTokens: task.maxTokens });
+        const duration = Date.now() - start;
+
+        results.push({
+          task,
+          provider: decision.provider,
+          tier: decision.tier,
+          response,
+          durationMs: duration,
+          estimatedCostSaved: provider.estimatedCostPerQuery,
+          success: true,
+        });
+
+        process.stdout.write(`\r${prefix} ✓ ${label} (${(duration / 1000).toFixed(1)}s)\n`);
+
+        // Write to output file if specified
+        if (task.output) {
+          writeFileSync(task.output, response, "utf8");
+        }
+      } catch (err) {
+        const duration = Date.now() - start;
+        process.stdout.write(`\r${prefix} ✗ ${label} — ${err}\n`);
+        results.push({
+          task,
+          provider: decision.provider,
+          tier: decision.tier,
+          response: "",
+          durationMs: duration,
+          estimatedCostSaved: 0,
+          success: false,
+          error: String(err),
+        });
+      }
+    }
+
+    return results;
+  } finally {
+    await closeProviders(providers);
+  }
 }
 
 export function generateReport(results: TaskResult[]): string {

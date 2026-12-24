@@ -51,6 +51,7 @@ export type Provider = {
   tier: ModelTier;
   isAvailable: () => Promise<boolean>;
   generate: (prompt: string, opts?: { maxTokens?: number }) => Promise<string>;
+  close?: () => Promise<void>;
   strengths: TaskCategory[];
   maxComplexity: TaskComplexity;
   estimatedCostPerQuery: number; // what equivalent API call would cost
