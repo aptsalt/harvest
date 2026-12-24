@@ -1,5 +1,5 @@
 import { Ollama } from "ollama";
-import type { Provider, TaskCategory } from "../types.js";
+import type { Provider } from "../types.js";
 
 export function createOllamaProvider(opts?: {
   host?: string;
@@ -47,7 +47,7 @@ export function createOllamaProvider(opts?: {
           num_predict: opts?.maxTokens || 4096,
         },
       });
-      return response.response;
+      return response.response ?? "";
     },
   };
 }
