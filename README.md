@@ -1,14 +1,10 @@
 # harvest
 
-![License](https://img.shields.io/badge/license-MIT-blue) ![Cost](https://img.shields.io/badge/cost-%240-brightgreen) ![Local First](https://img.shields.io/badge/local_first-80%25+_tasks-purple) ![Providers](https://img.shields.io/badge/providers-Ollama_%7C_LMStudio_%7C_Claude_%7C_ChatGPT_%7C_Gemini-orange)
-
-> Batch AI tasks across your free model quotas + local models. **$0 cost.**
+> Batch AI tasks from a YAML file across local models and browser-based chat accounts.
 
 ![Demo](demo.gif)
 
-Every person on Earth has ~$15/day in free AI compute (ChatGPT, Claude, Gemini, Grok). You use maybe $1. **The rest expires unused.**
-
-Harvest fixes that. It routes your tasks to the **cheapest capable model** — local models handle the grunt work, frontier free tiers only get called for what actually needs them.
+Harvest reads a list of tasks and routes each one with keyword heuristics: simple and moderate tasks to a local model (Ollama or LM Studio), harder ones to Claude, ChatGPT or Gemini through an automated browser.
 
 ```bash
 npx tsx src/cli.ts run tasks.yaml
@@ -36,6 +32,10 @@ npx tsx src/cli.ts run tasks.yaml
   💰 Estimated cost saved: $0.22
   📁 Results: harvest-output/2026-05-18/
 ```
+
+The demo and sample output are illustrative. "Cost saved" is a fixed per-provider estimate (0.02 to 0.08 USD a task, set in `src/providers/`), not a measured bill.
+
+**Browser providers are fragile.** They drive the live sites with fixed CSS selectors and do not check that you are logged in, so a site that merely loads counts as available. There is no login command. Check each provider's terms before automating it.
 
 ## How it works
 
@@ -66,36 +66,25 @@ npx tsx src/cli.ts run tasks.yaml
 3. **Score providers** — local gets massive bonus for simple+moderate tasks
 4. **Route** — cheapest capable provider wins
 
-**Result:** 80%+ of tasks stay on your local GPU. Frontier models only get called for what they're actually good at.
-
 ## Quick start
+
+Needs Node 22.12 or later (`.nvmrc` pins 26) and a local model server.
 
 ```bash
 git clone https://github.com/aptsalt/harvest.git
 cd harvest
 npm install
+npx playwright install chromium    # only for the browser providers
 
-# Create example task file
-npx tsx src/cli.ts init
+ollama pull qwen2.5-coder          # or run LM Studio
 
-# Check available providers
+npx tsx src/cli.ts init            # example tasks.yaml and config
 npx tsx src/cli.ts providers
-
-# Preview routing (dry run)
-npx tsx src/cli.ts route tasks.yaml
-
-# Run for real
+npx tsx src/cli.ts route tasks.yaml   # dry run
 npx tsx src/cli.ts run tasks.yaml
 ```
 
-### Prerequisites
-
-**Local models (recommended — handles 80% of tasks):**
-- [Ollama](https://ollama.ai) with any model (`ollama pull qwen2.5-coder`)
-- Or [LM Studio](https://lmstudio.ai) with any model
-
-**Free-tier frontier models (for complex tasks):**
-- claude.ai, chatgpt.com, gemini.google.com (logged-in browser sessions)
+Browser sessions are stored under `~/.harvest/sessions/<provider>`. The browser runs headless.
 
 ## Task file format
 
@@ -136,9 +125,9 @@ tasks:
 |----------|------|----------|-------|
 | **Ollama** | 🏠 Local | Code, extraction, summarization | `ollama pull qwen2.5-coder` |
 | **LM Studio** | 🏠 Local | Code, analysis, general | Download from lmstudio.ai |
-| **Claude** | ☁️ Free | Complex code, deep analysis | Log in at claude.ai |
-| **ChatGPT** | ☁️ Free | Creative writing, research | Log in at chatgpt.com |
-| **Gemini** | ☁️ Free | Research (web access), analysis | Log in at gemini.google.com |
+| **Claude** | ☁️ Free | Complex code, deep analysis | Session in the profile above |
+| **ChatGPT** | ☁️ Free | Creative writing, research | Session in the profile above |
+| **Gemini** | ☁️ Free | Research, analysis | Session in the profile above |
 
 ## Config
 
@@ -153,7 +142,6 @@ providers:
 
 routing:
   preferLocal: true           # local first (default)
-  localMaxComplexity: moderate # complex+ goes to frontier
 ```
 
 ## Overnight mode
@@ -185,7 +173,7 @@ npx tsx src/cli.ts watch tasks.yaml --interval 30
   💰 This run: $0.22 | Total saved: $0.66
 ```
 
-Each run creates a timestamped output folder. Edit `tasks.yaml` while it's running — harvest picks up changes automatically.
+Watch mode re-runs only when the tasks file has changed since the last run, and writes each run to a timestamped folder.
 
 ## Track your savings
 
@@ -204,19 +192,18 @@ npx tsx src/cli.ts stats
   Since:                  2026-05-18
 ```
 
-## Why this exists
+## Development
 
-| Scenario | Without Harvest | With Harvest |
-|----------|----------------|--------------|
-| Summarize 10 articles | $0.50 API cost | $0 (local) |
-| Code review 5 files | $0.40 API cost | $0 (local) |
-| Architecture review | $0.10 API cost | $0 (free Claude) |
-| Extract data from CSVs | $0.20 API cost | $0 (local) |
-| **Daily total** | **$1.20** | **$0.00** |
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
 ## Built with
 
-TypeScript, Commander, Ollama SDK, Playwright, YAML
+TypeScript 7, Commander 15, Ollama JS 0.6, Playwright 1.66, yaml 2
 
 ## License
 
