@@ -1,39 +1,16 @@
 # harvest
 
-> Batch AI tasks from a YAML file across local models and browser-based chat accounts.
+Run a YAML file of AI tasks in one go. Harvest picks a model for each task: easy ones go to a local model (Ollama or LM Studio), harder ones to a Claude, ChatGPT or Gemini account through an automated browser.
 
-![Demo](demo.gif)
+![Terminal: harvest route showing the complexity, category and score behind each routing decision](docs/route.jpg)
 
-Harvest reads a list of tasks and routes each one with keyword heuristics: simple and moderate tasks to a local model (Ollama or LM Studio), harder ones to Claude, ChatGPT or Gemini through an automated browser.
+The image shows output captured from a real `harvest route` run on the example tasks, with only Ollama available. The architecture review is rated beyond a local model, so with no browser account signed in it falls back to Ollama and says so.
 
-```bash
-npx tsx src/cli.ts run tasks.yaml
-```
+**What to look at first**
 
-```
-  Loaded 7 tasks from tasks.yaml
-
-  Found 4 providers: 1 local, 3 free-tier
-    ✓ ollama (local)
-    ✓ claude (free)
-    ✓ chatgpt (free)
-    ✓ gemini (free)
-
-  [1/7] ✓ Summarize article → ollama (local) (1.2s)
-  [2/7] ✓ Code review → ollama (local) (3.1s)
-  [3/7] ✓ Competitor analysis → ollama (local) (2.8s)
-  [4/7] ✓ Blog post draft → ollama (local) (4.2s)
-  [5/7] ✓ Extract emails → ollama (local) (0.4s)
-  [6/7] ✓ Architecture review → claude (free) (8.3s)
-  [7/7] ✓ Data cleaning script → ollama (local) (2.9s)
-
-  ✓ 7/7 tasks complete
-  🏠 6 local | ☁️  1 free-tier
-  💰 Estimated cost saved: $0.22
-  📁 Results: harvest-output/2026-05-18/
-```
-
-The demo and sample output are illustrative. "Cost saved" is a fixed per-provider estimate (0.02 to 0.08 USD a task, set in `src/providers/`), not a measured bill.
+- [`src/router.ts`](src/router.ts): the routing rules. They are keyword and length heuristics, not a trained classifier, and their accuracy has not been measured.
+- [`src/runner.ts`](src/runner.ts): runs the batch. One failed task never stops the others.
+- [`test/cli.test.ts`](test/cli.test.ts): drives the real CLI end to end against a stand-in Ollama server, so `npm test` needs no model or account.
 
 **Browser providers are fragile.** They drive the live sites with fixed CSS selectors. A provider counts as available only if its browser profile holds the site's session cookie; that check and the selectors have not been verified against live accounts. Check each provider's terms before automating it.
 
@@ -61,14 +38,18 @@ The demo and sample output are illustrative. "Cost saved" is a fixed per-provide
 
 ### The routing logic
 
-1. **Estimate complexity** — simple/moderate/complex/frontier based on prompt analysis
-2. **Detect category** — code/creative/research/analysis/summarize/extract/translate
-3. **Score providers** — local gets massive bonus for simple+moderate tasks
-4. **Route** — cheapest capable provider wins
+1. **Estimate complexity**: simple, moderate, complex or frontier, from keywords and prompt length. File contents and `context` are not counted.
+2. **Detect category**: code, creative, research, analysis, summarize, translate, extract or general, from the first keyword match.
+3. **Score providers**: a provider below the task's complexity is dropped. The rest get points for category strengths, and local models get a large bonus on simple and moderate tasks.
+4. **Pick the highest score**: if nothing qualifies, the first available provider is used.
+
+So the category preferences in the diagram decide between browser accounts on harder tasks. A simple creative task still stays local.
+
+A task with an explicit `model` never moves to another provider. If that provider is unavailable, the task fails.
 
 ## Quick start
 
-Needs Node 22.12 or later (`.nvmrc` pins 26) and a local model server.
+Needs Node 22.12 or later (`.nvmrc` pins 26) and a running Ollama or LM Studio server.
 
 ```bash
 git clone https://github.com/aptsalt/harvest.git
@@ -80,9 +61,11 @@ ollama pull qwen2.5-coder          # or run LM Studio
 
 npx tsx src/cli.ts init            # example tasks.yaml and config
 npx tsx src/cli.ts providers
-npx tsx src/cli.ts route tasks.yaml   # dry run
-npx tsx src/cli.ts run tasks.yaml
+npx tsx src/cli.ts route tasks.yaml   # preview, sends nothing to a model
+npx tsx src/cli.ts run tasks.yaml     # writes harvest-output/<date>/
 ```
+
+The example tasks are self-contained. `run` writes one Markdown file per task plus `report.md`.
 
 Browser sessions are stored under `~/.harvest/sessions/<provider>`. Harvest runs that browser headless and has no login command; to sign in, open the profile once with Playwright, sign in, and close the window:
 
@@ -104,9 +87,9 @@ tasks:
     # → Routes to LOCAL (simple extraction, no frontier needed)
 
   - name: "Architecture review"
-    prompt: "Review this system for scalability and security issues."
+    prompt: "Review this architecture and explain the trade-offs."
     context: "docs/architecture.md"
-    # → Routes to CLAUDE (complex analysis needs frontier reasoning)
+    # → Routes to CLAUDE if signed in (rated frontier)
 
   - name: "Blog post"
     prompt: "Write a blog post about AI in customer support"
@@ -118,7 +101,7 @@ tasks:
 | Field | Description |
 |-------|-------------|
 | `name` | Task name (used for output filename) |
-| `prompt` | The prompt. Use `{{file:path}}` to inline file contents |
+| `prompt` | The prompt. Use `{{file:path}}` to inline file contents; a missing file fails the task |
 | `model` | `auto` (default), `ollama`, `lmstudio`, `claude`, `chatgpt`, `gemini` |
 | `category` | `code`, `creative`, `research`, `analysis`, `summarize`, `extract`, `translate`, `general` |
 | `complexity` | `simple`, `moderate`, `complex`, `frontier` (auto-detected if omitted) |
@@ -147,56 +130,22 @@ providers:
     host: "http://localhost:1234"
 
 routing:
-  preferLocal: true           # local first (default)
+  preferLocal: true             # local first (default)
+  localMaxComplexity: moderate  # hardest task a local model may take (default)
 ```
 
-## Overnight mode
-
-Queue tasks before bed, wake up to results:
+## Watch mode
 
 ```bash
-# Watch tasks.yaml, re-run every 10 minutes
-npx tsx src/cli.ts watch tasks.yaml
-
-# Custom interval
+npx tsx src/cli.ts watch tasks.yaml                 # check every 10 minutes
 npx tsx src/cli.ts watch tasks.yaml --interval 30
 ```
 
-```
-  🌙 harvest watch — overnight mode
-  📄 Watching: tasks.yaml
-  ⏱  Interval: every 10 minutes
+It runs once at start, then again only when the tasks file has changed. Each run gets its own timestamped folder.
 
-  ── Run #1 at 11:30:00 PM ──
+## Stats
 
-  ✓ 7/7 tasks | 🏠 6 local | ☁️  1 free
-  💰 This run: $0.22 | Total saved: $0.22
-  ⏳ Next run in 10 minutes...
-
-  ── Run #3 at 11:50:00 PM ──
-
-  ✓ 7/7 tasks | 🏠 6 local | ☁️  1 free
-  💰 This run: $0.22 | Total saved: $0.66
-```
-
-Watch mode re-runs only when the tasks file has changed since the last run, and writes each run to a timestamped folder.
-
-## Track your savings
-
-```bash
-npx tsx src/cli.ts stats
-```
-
-```
-  📊 Harvest Lifetime Stats
-
-  Total tasks completed:  142
-  Tasks routed locally:   118 (83%)
-  Tasks routed to free:   24
-  Total cost saved:       $4.56
-  Total runs:             21
-  Since:                  2026-05-18
-```
+`npx tsx src/cli.ts stats` prints lifetime totals from `~/.harvest/stats.json`. "Cost saved" is a fixed guess per provider (0.02 to 0.08 USD a task, set in `src/providers/`), not a measured bill.
 
 ## Development
 
@@ -209,7 +158,7 @@ npm run build
 
 ## Built with
 
-TypeScript 7, Commander 15, Ollama JS 0.6, Playwright 1.66, yaml 2
+TypeScript 7, Commander 15, Ollama JS 0.6, Playwright 1.66, yaml 2, Node test runner
 
 ## License
 

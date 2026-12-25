@@ -1,7 +1,7 @@
 {
   "name": "harvest-ai",
   "version": "0.1.0",
-  "description": "Batch AI tasks across free model quotas + local models. $0 cost.",
+  "description": "Run a YAML file of AI tasks, routing each to a local model or a browser chat account.",
   "type": "module",
   "bin": {
     "harvest": "./dist/cli.js"
@@ -22,16 +22,13 @@
     "claude",
     "gemini",
     "batch",
-    "free",
     "automation"
   ],
   "author": "Deepak Singh Kandari",
   "license": "MIT",
   "dependencies": {
-    "chalk": "^6.0.1",
     "commander": "^15.1.0",
     "ollama": "^0.6.4",
-    "ora": "^10.0.0",
     "playwright": "^1.66.1",
     "yaml": "^2.9.1"
   },

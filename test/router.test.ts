@@ -28,3 +28,19 @@ test("keeps simple tasks local and sends complex ones to a free tier", () => {
 test("honours a forced provider", () => {
   assert.equal(routeTask({ name: "t", prompt: "Summarize this", model: "claude" }, providers, config).provider, "claude");
 });
+
+test("refuses to reroute a task pinned to an unavailable provider", () => {
+  assert.throws(() => routeTask({ name: "t", prompt: "hi", model: "lmstudio" }, providers, config), /not available/);
+});
+
+test("localMaxComplexity limits what stays local", () => {
+  const simpleOnly = { providers: {}, routing: { localMaxComplexity: "simple" as const } };
+  const task = { name: "t", prompt: "Say hi", complexity: "moderate" as const };
+
+  assert.equal(routeTask(task, providers, config).provider, "ollama");
+  assert.equal(routeTask(task, providers, simpleOnly).provider, "claude");
+});
+
+test("matches category keywords as whole words", () => {
+  assert.equal(detectCategory({ name: "t", prompt: "Summarize this rapid digital rollout" }), "summarize");
+});

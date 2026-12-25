@@ -83,7 +83,15 @@ test("runTasks closes providers after success and after a failed task", async ()
 
 test("runTasks closes providers when the run itself throws", async () => {
   const { state, discover } = fakeProvider(async () => "ok");
+  const [provider] = await discover();
+  Object.defineProperty(provider, "tier", { get: () => assert.fail("broken provider") });
 
-  await assert.rejects(runTasks(taskFile("tasks:\n  - name: no prompt\n"), { discover }));
+  await assert.rejects(runTasks(taskFile("tasks:\n  - name: a\n    prompt: hi\n"), { discover }), /broken provider/);
   assert.equal(state.closed, 1);
+});
+
+test("runTasks rejects a task without a prompt before opening any provider", async () => {
+  const discover = async () => assert.fail("discovered providers");
+
+  await assert.rejects(runTasks(taskFile("tasks:\n  - name: a\n"), { discover }), /task 1 \(a\) has no prompt/);
 });

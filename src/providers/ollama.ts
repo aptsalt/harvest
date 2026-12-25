@@ -29,9 +29,11 @@ export function createOllamaProvider(opts?: {
             "qwen2.5-coder", "qwen2.5", "deepseek-coder-v2",
             "llama3.1", "llama3", "codellama",  "mistral", "gemma2",
           ];
-          const available = list.models.map((m) => m.name.split(":")[0]);
-          resolvedModel = preferred.find((p) => available.some((a) => a.includes(p)))
-            || list.models[0].name;
+          // Keep the tag: Ollama reads a bare name as ":latest"
+          const available = list.models.map((m) => m.name).filter((name) => !name.includes("embed"));
+          if (available.length === 0) return false;
+          resolvedModel =
+            preferred.map((p) => available.find((name) => name.includes(p))).find(Boolean) ?? available[0];
         }
         return true;
       } catch {
