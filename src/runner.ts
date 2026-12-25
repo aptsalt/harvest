@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { parse } from "yaml";
 import { routeTask, estimateComplexity, detectCategory } from "./router.js";
 import { closeProviders, discoverProviders } from "./providers/index.js";
@@ -7,21 +7,27 @@ import type {
   TaskFile,
   TaskResult,
   Provider,
+  ProviderName,
   HarvestConfig,
+  RouterDecision,
 } from "./types.js";
 
-function loadConfig(): HarvestConfig {
-  try {
-    const raw = readFileSync("harvest.config.yaml", "utf8");
-    return parse(raw) as HarvestConfig;
-  } catch {
-    return { providers: {}, routing: { preferLocal: true, localMaxComplexity: "moderate" } };
-  }
+export function loadConfig(): HarvestConfig {
+  if (!existsSync("harvest.config.yaml")) return { providers: {} };
+  const parsed = parse(readFileSync("harvest.config.yaml", "utf8")) as Partial<HarvestConfig> | null;
+  return { ...parsed, providers: parsed?.providers ?? {} };
 }
+
+const LOCAL_PROVIDERS: ProviderName[] = ["ollama", "lmstudio"];
 
 function loadTasks(filePath: string): Task[] {
   const raw = readFileSync(filePath, "utf8");
-  const parsed = parse(raw) as TaskFile;
+  const parsed = parse(raw) as TaskFile | null;
+
+  if (!Array.isArray(parsed?.tasks)) throw new Error(`${filePath} has no "tasks" list`);
+  parsed.tasks.forEach((t, i) => {
+    if (typeof t?.prompt !== "string") throw new Error(`task ${i + 1} (${t?.name ?? "unnamed"}) has no prompt`);
+  });
 
   return parsed.tasks.map((t) => ({
     ...t,
@@ -34,22 +40,13 @@ function resolveContext(task: Task): string {
   let prompt = task.prompt;
 
   // Replace {{file:path}} with file contents
-  prompt = prompt.replace(/\{\{file:(.+?)\}\}/g, (_, path) => {
-    try {
-      return readFileSync(path.trim(), "utf8");
-    } catch {
-      return `[ERROR: could not read ${path}]`;
-    }
-  });
+  prompt = prompt.replace(/\{\{file:(.+?)\}\}/g, (_, path) => readFileSync(path.trim(), "utf8"));
 
   if (task.context) {
-    try {
-      const ctx = readFileSync(task.context, "utf8");
-      prompt = `Context:\n${ctx}\n\n${prompt}`;
-    } catch {
-      // context is inline text
-      prompt = `Context:\n${task.context}\n\n${prompt}`;
-    }
+    // A single word with an extension is a path, so a missing file fails the task
+    const isPath = existsSync(task.context) || /^\S+\.\w+$/.test(task.context);
+    const context = isPath ? readFileSync(task.context, "utf8") : task.context;
+    prompt = `Context:\n${context}\n\n${prompt}`;
   }
 
   return prompt;
@@ -69,9 +66,9 @@ export async function runTasks(
   const providers = await (opts.discover ?? discoverProviders)(config);
 
   if (providers.length === 0) {
-    console.error("  No providers available! Start a local model server or sign in to a browser provider (see README).");
-    console.error("  Or install Ollama: https://ollama.ai\n");
-    process.exit(1);
+    throw new Error(
+      "No providers available. Start Ollama (https://ollama.com) or LM Studio, or sign in to a browser provider (see README)."
+    );
   }
 
   try {
@@ -92,12 +89,30 @@ export async function runTasks(
 
     for (let i = 0; i < tasks.length; i++) {
       const task = tasks[i];
-      const decision = routeTask(task, providers, config);
+      const prefix = `  [${i + 1}/${tasks.length}]`;
+
+      let decision: RouterDecision;
+      try {
+        decision = routeTask(task, providers, config);
+      } catch (err) {
+        console.log(`${prefix} ✗ ${task.name || "task"} — ${err}`);
+        results.push({
+          task,
+          provider: task.model as ProviderName,
+          tier: LOCAL_PROVIDERS.includes(task.model as ProviderName) ? "local" : "free",
+          response: "",
+          durationMs: 0,
+          estimatedCostSaved: 0,
+          success: false,
+          error: String(err),
+        });
+        continue;
+      }
+
       const provider = providerMap.get(decision.provider)!;
       const complexity = estimateComplexity(task);
       const category = detectCategory(task);
 
-      const prefix = `  [${i + 1}/${tasks.length}]`;
       const label = `${task.name || "task"} → ${decision.provider} (${decision.tier})`;
 
       if (opts.verbose) {
@@ -107,7 +122,7 @@ export async function runTasks(
       }
 
       if (opts.dryRun) {
-        console.log(`${prefix} [DRY RUN] ${label}`);
+        if (!opts.verbose) console.log(`${prefix} ${label}`);
         results.push({
           task,
           provider: decision.provider,

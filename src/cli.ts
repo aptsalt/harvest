@@ -4,7 +4,7 @@ import { Command } from "commander";
 import { writeFileSync, mkdirSync, existsSync, readFileSync, statSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
-import { runTasks, generateReport } from "./runner.js";
+import { runTasks, generateReport, loadConfig } from "./runner.js";
 import type { TaskResult } from "./types.js";
 
 // ─── Stats tracking ──────────────────────────────────────
@@ -55,28 +55,30 @@ defaults:
   model: auto
 
 tasks:
-  - name: "Summarize article"
-    prompt: "Summarize the key points of this article in 5 bullet points: {{file:article.txt}}"
-
-  - name: "Code review"
-    prompt: "Review this TypeScript code for bugs, security issues, and performance problems."
-    context: "src/auth.ts"
-
-  - name: "Competitor analysis"
-    prompt: "Analyze the top 5 competitors to Notion. Compare pricing, features, target market. Output as a markdown table."
-
-  - name: "Blog post draft"
-    prompt: "Write a 1000-word blog post about why startups should adopt AI for customer support."
+  - name: "Summarize note"
+    prompt: "Summarize the key points of this note in 3 bullet points."
+    context: |
+      The March release slipped by two weeks. The payment provider changed its
+      webhook format, and nobody noticed until staging failed. We now run a
+      contract test against their sandbox every night.
 
   - name: "Extract emails"
-    prompt: "Extract all email addresses from this text: {{file:contacts.txt}}"
+    prompt: "Extract all email addresses from the context, one per line."
+    context: "Contact ana@example.com for billing and sam@example.org for support."
+
+  - name: "Code review"
+    prompt: "Review this TypeScript function for bugs."
+    context: |
+      const average = (xs: number[]) => xs.reduce((a, b) => a + b) / xs.length;
+
+  - name: "Blog post draft"
+    prompt: "Write a 300-word blog post about using AI in customer support."
 
   - name: "Architecture review"
-    prompt: "Review this system architecture for scalability, security, and cost optimization."
-    context: "docs/architecture.md"
+    prompt: "Review this architecture and explain the trade-offs."
+    context: "One Node.js API server, one Postgres database, sessions kept in server memory."
 
-  - name: "Data cleaning script"
-    prompt: "Write a Python script that reads a CSV, removes duplicates, normalizes phone numbers to E.164 format, validates emails."
+  # Read files with {{file:notes.txt}} in a prompt, or context: "docs/design.md"
 `;
 
 const EXAMPLE_CONFIG = `# harvest.config.yaml — provider configuration
@@ -106,7 +108,7 @@ const program = new Command();
 
 program
   .name("harvest")
-  .description("Batch AI tasks across free model quotas + local models. $0 cost.")
+  .description("Run a YAML file of AI tasks, routing each to a local model or a browser chat account.")
   .version("0.1.0");
 
 program
@@ -117,12 +119,17 @@ program
   .option("-v, --verbose", "Verbose output with routing details")
   .option("-o, --output <dir>", "Output directory for report", "harvest-output")
   .action(async (file: string, opts: { dryRun?: boolean; verbose?: boolean; output: string }) => {
-    console.log("\n  🌾 harvest — batch AI tasks, $0 cost\n");
+    console.log("\n  🌾 harvest — batch AI tasks\n");
 
     const results = await runTasks(file, {
       dryRun: opts.dryRun,
       verbose: opts.verbose,
     });
+
+    if (opts.dryRun) {
+      console.log("\n  Dry run: nothing was sent to a model.\n");
+      return;
+    }
 
     const successful = results.filter((r) => r.success);
     const totalSaved = results.reduce((s, r) => s + r.estimatedCostSaved, 0);
@@ -135,30 +142,28 @@ program
     console.log(`  💰 Estimated cost saved: $${totalSaved.toFixed(2)}`);
 
     // Generate report
-    if (!opts.dryRun) {
-      const date = new Date().toISOString().split("T")[0];
-      const outDir = `${opts.output}/${date}`;
-      mkdirSync(outDir, { recursive: true });
+    const date = new Date().toISOString().split("T")[0];
+    const outDir = `${opts.output}/${date}`;
+    mkdirSync(outDir, { recursive: true });
 
-      const report = generateReport(results);
-      writeFileSync(`${outDir}/report.md`, report, "utf8");
+    const report = generateReport(results);
+    writeFileSync(`${outDir}/report.md`, report, "utf8");
 
-      // Write individual results
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        if (r.success && !r.task.output) {
-          const name = (r.task.name || `task-${i + 1}`)
-            .replace(/[^a-zA-Z0-9]/g, "-")
-            .toLowerCase();
-          writeFileSync(`${outDir}/${name}.md`, r.response, "utf8");
-        }
+    // Write individual results
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i];
+      if (r.success && !r.task.output) {
+        const name = (r.task.name || `task-${i + 1}`)
+          .replace(/[^a-zA-Z0-9]/g, "-")
+          .toLowerCase();
+        writeFileSync(`${outDir}/${name}.md`, r.response, "utf8");
       }
-
-      console.log(`  📁 Results: ${outDir}/`);
-      console.log(`  📊 Report: ${outDir}/report.md`);
-
-      updateStats(results);
     }
+
+    console.log(`  📁 Results: ${outDir}/`);
+    console.log(`  📊 Report: ${outDir}/report.md`);
+
+    updateStats(results);
 
     console.log();
   });
@@ -191,8 +196,7 @@ program
     const { closeProviders, discoverProviders } = await import("./providers/index.js");
     console.log("\n  🔍 Discovering providers...\n");
 
-    const config = { providers: {}, routing: { preferLocal: true } };
-    const providers = await discoverProviders(config);
+    const providers = await discoverProviders(loadConfig());
 
     if (providers.length === 0) {
       console.log("  No providers found!\n");
@@ -311,4 +315,7 @@ program
     console.log();
   });
 
-program.parse();
+program.parseAsync().catch((err: Error) => {
+  console.error(`\n  ✗ ${err.message}\n`);
+  process.exitCode = 1;
+});

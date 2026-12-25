@@ -34,6 +34,7 @@ export function createLMStudioProvider(opts?: {
           max_tokens: opts?.maxTokens || 4096,
         }),
       });
+      if (!res.ok) throw new Error(`lmstudio: HTTP ${res.status} ${await res.text()}`);
       const data = (await res.json()) as {
         choices?: { message?: { content?: string } }[];
       };

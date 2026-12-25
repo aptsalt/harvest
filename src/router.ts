@@ -53,9 +53,9 @@ function detectCategory(task: Task): TaskCategory {
 
   const prompt = task.prompt.toLowerCase();
 
-  if (/code|function|class|api|bug|typescript|python|javascript|sql|git|debug|refactor/.test(prompt)) return "code";
+  if (/\b(code|functions?|class(es)?|apis?|bugs?|typescript|python|javascript|sql|git|debug|refactor)\b/.test(prompt)) return "code";
   if (/write.*post|story|creative|poem|marketing|copy|headline|slogan/.test(prompt)) return "creative";
-  if (/research|market|competitor|industry|trend|tam|report/.test(prompt)) return "research";
+  if (/\b(research|markets?|competitors?|industry|trends?|tam|reports?)\b/.test(prompt)) return "research";
   if (/analyze|analysis|compare|evaluate|assess|audit|review/.test(prompt)) return "analysis";
   if (/summarize|summary|tldr|key points|overview|brief/.test(prompt)) return "summarize";
   if (/translate|translation|convert.*language/.test(prompt)) return "translate";
@@ -84,13 +84,13 @@ export function routeTask(
   // If user forced a specific provider
   if (task.model && task.model !== "auto") {
     const forced = providers.find((p) => p.name === task.model);
-    if (forced) {
-      return {
-        provider: forced.name,
-        tier: forced.tier,
-        reason: `user-specified → ${forced.name}`,
-      };
-    }
+    // Never reroute: a task pinned to a local model may hold private data
+    if (!forced) throw new Error(`requested provider "${task.model}" is not available`);
+    return {
+      provider: forced.name,
+      tier: forced.tier,
+      reason: `user-specified → ${forced.name}`,
+    };
   }
 
   // Score each provider
@@ -98,7 +98,9 @@ export function routeTask(
     let score = 0;
 
     // Can it handle the complexity?
-    if (!complexityFits(p.maxComplexity, complexity)) {
+    const maxComplexity =
+      (p.tier === "local" && config.routing?.localMaxComplexity) || p.maxComplexity;
+    if (!complexityFits(maxComplexity, complexity)) {
       return { provider: p, score: -1, reason: "complexity exceeds capability" };
     }
 
